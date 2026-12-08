@@ -33,7 +33,7 @@ struct LoginItemsNavigationTests {
 
     private func makeModel(items: [LoginItem] = [], counter: ActivationCounter? = nil) -> LoginItemsModel {
         LoginItemsModel(
-            scan: {
+            scan: { _ in
                 counter?.bump()
                 return items
             },

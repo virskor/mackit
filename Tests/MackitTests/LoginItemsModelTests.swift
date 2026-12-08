@@ -51,12 +51,13 @@ struct LoginItemsModelTests {
         helperState: HelperClient.InstalledState = .notInstalled,
         install: @escaping @Sendable () -> ElevatedHelper.Outcome = { .succeeded },
         uninstall: @escaping @Sendable () async -> HelperOutcome = { .success },
-        uninstallElevated: @escaping @Sendable () -> ElevatedHelper.Outcome = { .succeeded }
+        uninstallElevated: @escaping @Sendable () -> ElevatedHelper.Outcome = { .succeeded },
+        disabledLegacyStore: DisabledLegacyItemStore = DisabledLegacyItemStore()
     ) -> (LoginItemsModel, ApplyRecorder, HelperStateFake) {
         let recorder = ApplyRecorder()
         let state = HelperStateFake(helperState)
         let model = LoginItemsModel(
-            scan: {
+            scan: { _ in
                 scanCounter?.bump()
                 return items
             },
@@ -203,6 +204,76 @@ struct LoginItemsModelTests {
         await model.waitUntilSettled()
         #expect(counter.value == 2, "a rescan runs the scan again")
         #expect(model.items.count == 1)
+    }
+
+    // MARK: Disabled legacy records
+
+    /// A suite-backed store, with the previous run's leftover domain
+    /// file cleaned up in passing (the same pattern the app-language
+    /// tests use).
+    private func makeStore() -> (DisabledLegacyItemStore, String) {
+        let name = "LoginItemsModelTests.\(UUID().uuidString)"
+        let prefs = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences")
+        if let files = try? FileManager.default.contentsOfDirectory(at: prefs, includingPropertiesForKeys: nil) {
+            for file in files where file.lastPathComponent.hasPrefix("LoginItemsModelTests.") {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+        return (DisabledLegacyItemStore(defaults: UserDefaults(suiteName: name)!), name)
+    }
+
+    /// The record's whole reason to exist: an item Mackit switched off
+    /// is synthesized by the scan as disabled, so the prune keeps it —
+    /// the row survives a rescan instead of vanishing.
+    @Test func rescanKeepsTheRecordOfAnItemStillDisabled() async {
+        let (store, domain) = makeStore()
+        defer { UserDefaults().removePersistentDomain(forName: domain) }
+        store.record(path: "/Applications/Target.app", displayName: "Target")
+
+        let (model, _, _) = makeModel(
+            items: [item("legacy:/Applications/Target.app", label: "Target", enabled: false, kind: .legacyLoginItem)],
+            disabledLegacyStore: store
+        )
+        model.rescan()
+        await model.waitUntilSettled()
+
+        #expect(store.load() == [DisabledLegacyItem(path: "/Applications/Target.app", displayName: "Target")])
+        #expect(model.items.count == 1)
+        #expect(model.items[0].isEnabled == false)
+    }
+
+    /// An entry back in the system list is enabled again, whatever put
+    /// it there — the record no longer describes reality and the prune
+    /// drops it.
+    @Test func rescanPrunesTheRecordOfAnItemThatIsBack() async {
+        let (store, domain) = makeStore()
+        defer { UserDefaults().removePersistentDomain(forName: domain) }
+        store.record(path: "/Applications/Target.app", displayName: "Target")
+
+        let (model, _, _) = makeModel(
+            items: [item("legacy:/Applications/Target.app", label: "Target", enabled: true, kind: .legacyLoginItem)],
+            disabledLegacyStore: store
+        )
+        model.rescan()
+        await model.waitUntilSettled()
+
+        #expect(store.load().isEmpty)
+    }
+
+    /// A record whose scan carries nothing — a target uninstalled —
+    /// describes nothing and is pruned too.
+    @Test func rescanPrunesTheRecordOfAGoneTarget() async {
+        let (store, domain) = makeStore()
+        defer { UserDefaults().removePersistentDomain(forName: domain) }
+        store.record(path: "/Applications/Target.app", displayName: "Target")
+
+        let (model, _, _) = makeModel(items: [], disabledLegacyStore: store)
+        model.rescan()
+        await model.waitUntilSettled()
+
+        #expect(store.load().isEmpty)
+        #expect(model.items.isEmpty)
     }
 
     // MARK: Toggling agents

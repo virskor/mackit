@@ -15,7 +15,9 @@ import Foundation
 ///   change, so those go through the privileged helper;
 /// - legacy login items have no override database — the entry's presence
 ///   in the list *is* the enabled state, so removing and re-inserting is
-///   the whole operation.
+///   the whole operation, and Mackit's own record (`DisabledLegacyItemStore`)
+///   is what keeps a switched-off item visible and re-enableable after a
+///   rescan.
 ///
 /// Every sequence was verified against a live launchd on macOS: the
 /// enable/disable override lands first (it is what survives a reboot),
@@ -28,7 +30,11 @@ enum LoginItemActions {
     static func setEnabled(
         _ item: LoginItem,
         enabled: Bool,
-        launchctl: LaunchctlRun = { arguments in await LaunchctlRunner.run(arguments) }
+        launchctl: LaunchctlRun = { arguments in await LaunchctlRunner.run(arguments) },
+        legacyInsert: @Sendable (String) -> Void = { LegacyLoginItems.insert(path: $0) },
+        legacyRemove: @Sendable (String) -> Void = { LegacyLoginItems.remove(path: $0) },
+        legacyPaths: @escaping @Sendable () -> [String] = { LegacyLoginItems.snapshot().map(\.path) },
+        store: DisabledLegacyItemStore = DisabledLegacyItemStore()
     ) async -> HelperOutcome {
         switch item.kind {
         case .userAgent, .globalAgent:
@@ -42,10 +48,22 @@ enum LoginItemActions {
             guard let target = item.targetPath else {
                 return .failed(L10n.tr("loginItems.action.failed"))
             }
+            // The list operations carry no verdict — insert and remove
+            // are Void — so the record only ever takes the conservative
+            // side: it is dropped when a read-back of the list verifiably
+            // holds the re-inserted entry, and kept otherwise. A dropped
+            // record with no entry behind it is an item no scan can ever
+            // see again — the exact loss this record exists to prevent —
+            // while a kept record beside a live entry costs the next
+            // scan one pruned record and nothing else.
             if enabled {
-                LegacyLoginItems.insert(path: target)
+                legacyInsert(target)
+                if legacyPaths().contains(target) {
+                    await store.removeRecords([target])
+                }
             } else {
-                LegacyLoginItems.remove(path: target)
+                legacyRemove(target)
+                await store.record(path: target, displayName: item.label)
             }
             return .success
         }

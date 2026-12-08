@@ -17,7 +17,11 @@ import MackitHelperKit
 /// are all testable without touching a real launchd. The snapshot
 /// survives page switches — the scan belongs to the session, not to the
 /// page being visible — and a rescan is the only thing that
-/// re-enumerates.
+/// re-enumerates. Legacy items switched off live on through the
+/// disabled-item record (`DisabledLegacyItemStore`): the scan
+/// synthesizes them back as disabled rows, and each scan prunes records
+/// it has disproved — an entry back in the system list, a target gone
+/// from disk.
 @MainActor
 @Observable
 final class LoginItemsModel {
@@ -129,9 +133,10 @@ final class LoginItemsModel {
 
     // MARK: Dependencies
 
-    /// Enumerates the system's startup items. Runs off the main thread
-    /// by its default implementation — app discovery is seconds of IO.
-    private let scan: () async -> [LoginItem]
+    /// Enumerates the system's startup items, given the record of items
+    /// Mackit has disabled. Runs off the main thread by its default
+    /// implementation — app discovery is seconds of IO.
+    private let scan: ([DisabledLegacyItem]) async -> [LoginItem]
     /// Applies one item's enabled state.
     private let apply: (LoginItem, Bool) async -> HelperOutcome
     /// Reads the helper's on-disk installation state.
@@ -145,6 +150,10 @@ final class LoginItemsModel {
     /// Removes the helper through an elevated one-shot run of the
     /// bundled helper — the fallback for a daemon that does not answer.
     private let uninstallHelperElevated: @Sendable () -> ElevatedHelper.Outcome
+    /// The disabled legacy items' record: read before each scan so the
+    /// scan can synthesize the switched-off entries, pruned after it so
+    /// records the scan disproved do not pile up.
+    private let disabledLegacyStore: DisabledLegacyItemStore
     /// The running app's version, compared against the installed
     /// helper's recorded one.
     private let appVersion: String
@@ -162,13 +171,13 @@ final class LoginItemsModel {
     private let iconCacheCapacity = 128
 
     init(
-        scan: @escaping () async -> [LoginItem] = {
+        scan: @escaping ([DisabledLegacyItem]) async -> [LoginItem] = { records in
             // Discovery and the launchctl state queries share one
             // detached task: enumerating installed apps on the main
             // thread would freeze the UI, the same reason the uninstall
             // tool's scan detaches.
             await Task.detached(priority: .utility) {
-                await LoginItemScanner.scan()
+                await LoginItemScanner.scan(disabledLegacyItems: records)
             }.value
         },
         apply: @escaping (LoginItem, Bool) async -> HelperOutcome = { item, enabled in
@@ -178,6 +187,7 @@ final class LoginItemsModel {
         installHelper: @escaping @Sendable () -> ElevatedHelper.Outcome = HelperInstaller.install,
         uninstallHelper: @escaping @Sendable () async -> HelperOutcome = HelperClient.uninstall,
         uninstallHelperElevated: @escaping @Sendable () -> ElevatedHelper.Outcome = HelperUninstaller.uninstall,
+        disabledLegacyStore: DisabledLegacyItemStore = DisabledLegacyItemStore(),
         appVersion: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
         iconForPath: @escaping @MainActor (String) -> NSImage? = { NSWorkspace.shared.icon(forFile: $0) }
     ) {
@@ -187,6 +197,7 @@ final class LoginItemsModel {
         self.installHelper = installHelper
         self.uninstallHelper = uninstallHelper
         self.uninstallHelperElevated = uninstallHelperElevated
+        self.disabledLegacyStore = disabledLegacyStore
         self.appVersion = appVersion
         self.iconForPath = iconForPath
     }
@@ -209,9 +220,20 @@ final class LoginItemsModel {
         scanTask?.cancel()
         isLoading = true
         let startedAt = ContinuousClock.now
+        // One generation of records, read before the scan and kept for
+        // the prune below: a toggle landing mid-scan writes its own
+        // record, and the prune may only remove what *this* scan's
+        // generation disproved — judging a fresh read could erase that
+        // just-written record and lose the item at the next scan.
+        let records = disabledLegacyStore.load()
         scanTask = Task { [scan] in
-            let result = await scan()
+            let result = await scan(records)
             guard !Task.isCancelled else { return }
+            // The prune runs before the flags clear so a test waiting on
+            // the model to settle also waits on it.
+            self.disabledLegacyStore.removeRecords(
+                LoginItemScanner.staleDisabledRecords(records, items: result).map(\.path)
+            )
             self.isLoading = false
             self.hasScanned = true
             self.items = result

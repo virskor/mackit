@@ -342,4 +342,105 @@ struct LoginItemScannerTests {
         // A legacy entry is its own enabled state.
         #expect(items[0].isEnabled)
     }
+
+    // MARK: Disabled legacy records
+
+    /// A legacy item built directly: no plist, the target as its path.
+    private func legacyItem(path: String, enabled: Bool) -> LoginItem {
+        LoginItem(
+            id: "legacy:\(path)",
+            kind: .legacyLoginItem,
+            label: URL(fileURLWithPath: path).lastPathComponent,
+            plistPath: nil,
+            targetPath: path,
+            app: nil,
+            isEnabled: enabled
+        )
+    }
+
+    /// A record whose entry the list no longer holds comes back as a
+    /// disabled item — the row Mackit's own record keeps alive.
+    @Test func recordedDisabledItemsAreSynthesized() async throws {
+        let empty = try makeDirectory("scan-records-empty")
+        // A real target on disk: the synthesis skips a record whose
+        // target is gone, so the fixture must exist.
+        let target = try makeDirectory("scan-records-target").appendingPathComponent("SogouInput.app")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+
+        let items = await LoginItemScanner.scan(
+            directories: [(.userAgent, empty.path)],
+            launchctl: { _ in nil },
+            apps: [],
+            legacyItems: [],
+            disabledLegacyItems: [DisabledLegacyItem(path: target.path, displayName: "SogouInput")]
+        )
+
+        #expect(items.count == 1)
+        #expect(items[0].kind == .legacyLoginItem)
+        #expect(items[0].isEnabled == false)
+        #expect(items[0].targetPath == target.path)
+        #expect(items[0].label == "SogouInput")
+    }
+
+    /// An entry back in the list is the enabled item the snapshot
+    /// already supplies; the record must not draw it twice.
+    @Test func aRecordWhoseEntryIsPresentAgainIsNotSynthesized() async throws {
+        let empty = try makeDirectory("scan-records-present")
+        let target = try makeDirectory("scan-records-present-target").appendingPathComponent("Notes.app")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+
+        let items = await LoginItemScanner.scan(
+            directories: [(.userAgent, empty.path)],
+            launchctl: { _ in nil },
+            apps: [],
+            legacyItems: [LegacyLoginItems.Item(path: target.path, displayName: "Notes")],
+            disabledLegacyItems: [DisabledLegacyItem(path: target.path, displayName: "Notes")]
+        )
+
+        #expect(items.count == 1)
+        #expect(items[0].isEnabled)
+    }
+
+    /// A record whose target is gone describes nothing: no item, and
+    /// the model prunes the record after the scan.
+    @Test func aRecordWhoseTargetIsGoneIsNotSynthesized() async throws {
+        let empty = try makeDirectory("scan-records-gone")
+        let dangling = try makeDirectory("scan-records-gone-target")
+            .appendingPathComponent("Uninstalled.app")
+
+        let items = await LoginItemScanner.scan(
+            directories: [(.userAgent, empty.path)],
+            launchctl: { _ in nil },
+            apps: [],
+            legacyItems: [],
+            disabledLegacyItems: [DisabledLegacyItem(path: dangling.path, displayName: "Uninstalled")]
+        )
+
+        #expect(items.isEmpty)
+    }
+
+    /// The prune verdict: a record survives exactly when the scan
+    /// carries its disabled item. Present again or gone — both read as
+    /// "no disabled item for this path" and both are stale.
+    @Test func staleRecordsAreTheOnesWithoutADisabledItem() {
+        let kept = "/Applications/StillDisabled.app"
+        let presentAgain = "/Applications/Readded.app"
+        let gone = "/Applications/Uninstalled.app"
+        let records = [
+            DisabledLegacyItem(path: kept, displayName: nil),
+            DisabledLegacyItem(path: presentAgain, displayName: nil),
+            DisabledLegacyItem(path: gone, displayName: nil)
+        ]
+        let items = [
+            legacyItem(path: kept, enabled: false),
+            // Present again: the snapshot's own entry, reading enabled.
+            legacyItem(path: presentAgain, enabled: true)
+        ]
+
+        let stale = LoginItemScanner.staleDisabledRecords(records, items: items)
+        #expect(stale == [
+            DisabledLegacyItem(path: presentAgain, displayName: nil),
+            DisabledLegacyItem(path: gone, displayName: nil)
+        ])
+    }
 }

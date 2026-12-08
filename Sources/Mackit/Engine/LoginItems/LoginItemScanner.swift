@@ -22,6 +22,9 @@ struct LoginItem: Identifiable, Equatable, Sendable {
         /// goes through the privileged helper.
         case systemDaemon
         /// The legacy login items list — presence is the enabled state.
+        /// An entry Mackit switched off survives through the app's own
+        /// record (`DisabledLegacyItemStore`), which this scan turns
+        /// back into a disabled item.
         case legacyLoginItem
     }
 
@@ -105,6 +108,8 @@ enum LoginItemSort: String, CaseIterable, Identifiable, Sendable {
 /// (`print-disabled`), not from whether a service is currently running:
 /// a service that is loaded but disabled reads as disabled, which is the
 /// state that decides the next login — the question this tool answers.
+/// The legacy list has no such database; its disabled items come from
+/// Mackit's own record instead.
 enum LoginItemScanner {
     /// The three launchd directories, with the kind each one's plists
     /// get. Order is the display order of the kinds.
@@ -131,12 +136,17 @@ enum LoginItemScanner {
     ///
     /// `directories` is injectable the same way `AppScanner`'s roots
     /// are: the default is the three real launchd directories, and a
-    /// test points the scan at fixture trees.
+    /// test points the scan at fixture trees. `disabledLegacyItems`
+    /// carries the record of entries Mackit itself has switched off —
+    /// entries the legacy list no longer holds, because removal *is*
+    /// the disable there, and without synthesizing them back the scan
+    /// would silently forget them.
     static func scan(
         directories: [(kind: LoginItem.Kind, path: String)] = scanDirectories,
         launchctl: @escaping LaunchctlRun = { arguments in await LaunchctlRunner.run(arguments) },
         apps: [InstalledApp] = AppScanner.discoverApps(roots: AppScanner.defaultRoots),
-        legacyItems: [LegacyLoginItems.Item] = LegacyLoginItems.snapshot()
+        legacyItems: [LegacyLoginItems.Item] = LegacyLoginItems.snapshot(),
+        disabledLegacyItems: [DisabledLegacyItem] = []
     ) async -> [LoginItem] {
         let uid = getuid()
         // Two queries, not one per item: the override database is dumped
@@ -155,6 +165,11 @@ enum LoginItemScanner {
             items.append(contentsOf: plistItems(in: directory, kind: kind, apps: apps, states: states))
         }
         items.append(contentsOf: legacyLoginItems(legacyItems, apps: apps))
+        items.append(contentsOf: synthesizedDisabledItems(
+            records: disabledLegacyItems,
+            presentPaths: Set(legacyItems.map(\.path)),
+            apps: apps
+        ))
         return items
     }
 
@@ -218,6 +233,59 @@ enum LoginItemScanner {
                 isEnabled: true
             )
         }
+    }
+
+    /// The recorded items Mackit has disabled, back as items — the rows
+    /// the legacy list itself can no longer supply, because disabling a
+    /// legacy entry removes it. A record is skipped when its entry is
+    /// present again (the user re-added it outside Mackit; the
+    /// snapshot's own entry carries it as enabled) and when its target
+    /// is gone from disk (nothing left to re-enable; the model prunes
+    /// the record after the scan).
+    private static func synthesizedDisabledItems(
+        records: [DisabledLegacyItem],
+        presentPaths: Set<String>,
+        apps: [InstalledApp]
+    ) -> [LoginItem] {
+        var seenPaths: Set<String> = []
+        return records.compactMap { record in
+            guard !presentPaths.contains(record.path) else { return nil }
+            guard FileSystem.exists(record.path) else { return nil }
+            // A path is one item; a duplicated record must not draw the
+            // row twice.
+            guard seenPaths.insert(record.path).inserted else { return nil }
+            return LoginItem(
+                id: "legacy:\(record.path)",
+                kind: .legacyLoginItem,
+                label: record.displayName ?? URL(fileURLWithPath: record.path).lastPathComponent,
+                plistPath: nil,
+                targetPath: record.path,
+                app: matchApp(label: record.displayName ?? "", programPath: record.path, apps: apps),
+                isEnabled: false
+            )
+        }
+    }
+
+    /// The records the scan disproved, for the model to prune: a record
+    /// whose path has no disabled item in `items` is either present in
+    /// the list again (its snapshot entry reads as enabled) or has lost
+    /// its target. Both mean the record no longer describes reality.
+    ///
+    /// Deliberately computed from the records the scan was *given*, not
+    /// from a fresh store read: a toggle landing mid-scan writes its own
+    /// record after this scan's generation was read, and that record is
+    /// not this scan's to judge — pruning against a fresh read could
+    /// erase it.
+    static func staleDisabledRecords(
+        _ records: [DisabledLegacyItem],
+        items: [LoginItem]
+    ) -> [DisabledLegacyItem] {
+        let disabledPaths = Set(
+            items
+                .filter { $0.kind == .legacyLoginItem && !$0.isEnabled }
+                .compactMap(\.targetPath)
+        )
+        return records.filter { !disabledPaths.contains($0.path) }
     }
 
     // MARK: - Parsing
