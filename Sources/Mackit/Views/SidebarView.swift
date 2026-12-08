@@ -14,7 +14,7 @@ struct SidebarView: View {
             Section {
                 row(
                     icon: .symbol("square.stack.3d.up"),
-                    tint: Theme.Palette.info,
+                    tint: .primary,
                     title: L10n.tr("sidebar.allItems"),
                     isSelected: itemListIsActive && vm.selectedCategory == nil,
                     figures: (count: vm.developerItemCount, size: vm.developerTotalSize),
@@ -28,7 +28,7 @@ struct SidebarView: View {
                 // they live in that page's own rail (see CategoryRailView).
                 row(
                     icon: .symbol("sparkles"),
-                    tint: Theme.Palette.warning,
+                    tint: .primary,
                     title: L10n.tr("sidebar.generalCleanup"),
                     isSelected: vm.showsGeneralCleanup,
                     // A cleanup destination like "all items", not a tool: it
@@ -49,7 +49,7 @@ struct SidebarView: View {
             Section(L10n.tr("sidebar.tools")) {
                 row(
                     icon: .symbol("chart.pie"),
-                    tint: Theme.Palette.info,
+                    tint: .primary,
                     title: L10n.tr("sidebar.diskAnalysis"),
                     isSelected: vm.showsDiskAnalysis,
                     isBusy: vm.diskAnalysis.isScanning,
@@ -63,7 +63,7 @@ struct SidebarView: View {
                 // they are one click apart in either direction.
                 row(
                     icon: .symbol("scalemass.fill"),
-                    tint: Theme.Palette.info,
+                    tint: .primary,
                     title: L10n.tr("sidebar.largeFiles"),
                     isSelected: vm.showsLargeFiles,
                     isBusy: vm.largeFiles.isScanning,
@@ -77,7 +77,7 @@ struct SidebarView: View {
                 // answered one click apart.
                 row(
                     icon: .symbol("doc.on.doc"),
-                    tint: Theme.Palette.info,
+                    tint: .primary,
                     title: L10n.tr("sidebar.duplicateFiles"),
                     isSelected: vm.showsDuplicateFiles,
                     isBusy: vm.duplicates.isScanning,
@@ -87,7 +87,7 @@ struct SidebarView: View {
 
                 row(
                     icon: .symbol("shippingbox"),
-                    tint: Theme.Palette.info,
+                    tint: .primary,
                     title: L10n.tr("sidebar.homebrew"),
                     isSelected: vm.showsHomebrew,
                     isBusy: vm.homebrew.isLoading,
@@ -97,7 +97,7 @@ struct SidebarView: View {
 
                 row(
                     icon: .symbol("cpu"),
-                    tint: Theme.Palette.info,
+                    tint: .primary,
                     title: L10n.tr("hw.title"),
                     isSelected: vm.showsHardware,
                     action: { vm.showHardware() }
@@ -105,7 +105,7 @@ struct SidebarView: View {
 
                 row(
                     icon: .symbol("square.grid.2x2.fill"),
-                    tint: Theme.Palette.info,
+                    tint: .primary,
                     title: L10n.tr("sidebar.appUninstall"),
                     isSelected: vm.showsAppUninstall,
                     isBusy: vm.appUninstall.isLoading,
@@ -118,7 +118,7 @@ struct SidebarView: View {
                 // to stop from starting in the first place.
                 row(
                     icon: .symbol("power"),
-                    tint: Theme.Palette.info,
+                    tint: .primary,
                     title: L10n.tr("sidebar.loginItems"),
                     isSelected: vm.showsLoginItems,
                     isBusy: vm.loginItems.isLoading,
@@ -157,6 +157,11 @@ struct SidebarView: View {
     /// One sidebar row. The row itself — its single-line height, the trailing
     /// figures slot, the selection pill — is `NavRowView`, shared with the
     /// item page's category rail so a row reads the same in either column.
+    ///
+    /// The tint is the label color, the same one the title draws in, not a
+    /// semantic one: the sidebar is navigation, not status, and differently
+    /// colored icons per destination turned it into a traffic light whose
+    /// every mark tracked the system accent instead of the row's text.
     private func row(
         icon: CategoryIcon.Source,
         tint: Color,
