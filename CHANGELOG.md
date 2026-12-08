@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.22] - 2026-12-08
+
+### Changed
+
+- **The window sidebar's icons are now drawn in the same label color as their titles** — every destination paints its symbol in that color, so each icon reads as part of its row's text instead of as a separate colored mark.
+
 ## [1.0.21] - 2026-11-26
 
 ### Changed
