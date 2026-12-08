@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **The window sidebar's icons are now drawn in the same label color as their titles** — every destination paints its symbol in that color, so each icon reads as part of its row's text instead of as a separate colored mark.
+- **The content toolbar's rescan button now sits beside the clean button** — the row's two actions group at its tail, rescan first and clean last, instead of the scan control opening the row next to the sort and filter.
+
+### Fixed
+
+- **Startup items switched off in the legacy login-items list no longer vanish at the next scan** — they stay listed as disabled rows and can be switched back on in place, the way disabled launch agents already behave.
 
 ## [1.0.21] - 2026-11-26
 
