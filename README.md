@@ -101,7 +101,7 @@ Keyboard shortcuts:
 | --- | --- |
 | `⌘R` | Rescan |
 | `⌘⌫` | Clean selected |
-| `⌘⌥S` | Select all safe items |
+| `⌘⌥S` | Select all safe items in view |
 | `⌘,` | Settings |
 
 ## Coverage

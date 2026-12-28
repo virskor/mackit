@@ -104,7 +104,7 @@ Atajos de teclado:
 | --- | --- |
 | `⌘R` | Escanear de nuevo |
 | `⌘⌫` | Limpiar selección |
-| `⌘⌥S` | Seleccionar todos los elementos seguros |
+| `⌘⌥S` | Seleccionar los elementos seguros visibles |
 | `⌘,` | Ajustes |
 
 ## Cobertura

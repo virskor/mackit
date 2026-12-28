@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **"Select Safe Items Only" now stays inside the category or search results the list is showing** — it used to check every safe item in the cleanup mode, so the following clean removed entries from categories the user never opened.
+
 ## [1.0.22] - 2026-12-08
 
 ### Changed

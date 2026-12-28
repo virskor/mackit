@@ -104,7 +104,7 @@ Raccourcis clavier :
 | --- | --- |
 | `⌘R` | Relancer l'analyse |
 | `⌘⌫` | Nettoyer la sélection |
-| `⌘⌥S` | Sélectionner tous les éléments sûrs |
+| `⌘⌥S` | Sélectionner les éléments sûrs affichés |
 | `⌘,` | Réglages |
 
 ## Couverture
