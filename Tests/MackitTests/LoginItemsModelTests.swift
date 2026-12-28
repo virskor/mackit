@@ -93,6 +93,7 @@ struct LoginItemsModelTests {
                 }
                 return outcome
             },
+            disabledLegacyStore: disabledLegacyStore,
             appVersion: "1.2.3",
             iconForPath: { _ in nil }
         )
