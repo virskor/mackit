@@ -1934,12 +1934,22 @@ final class AppViewModel {
         }
     }
 
-    /// Checks every safe item. Defaults to the mode the window is currently
-    /// showing; the tray one-click clean passes `allScopes: true` so a
-    /// regular user's browser caches get swept even though the window last
-    /// sat in developer mode.
+    /// Checks every safe item the window is showing. On the developer item
+    /// list the category rail, the safe-only switch and the search field
+    /// narrow it, exactly as they narrow "Select All" — acting on the whole
+    /// list would check entries the user cannot see, and the Clean button
+    /// would then clean categories they never opened. The general page has
+    /// no filters of its own, so every general item counts there.
+    ///
+    /// The tray one-click clean passes `allScopes: true`: it has no window
+    /// context and sweeps every safe item across both modes.
     func selectAllSafe(allScopes: Bool = false) {
-        if selectionState.selectAllSafe(items, scopes: allScopes ? nil : [cleanupScope]) {
+        // The general page's own layout is the whole general scope; a
+        // search text left over from the developer list must not narrow
+        // it, and the tray path must never be narrowed by the window's
+        // current category either.
+        let candidates = allScopes || showsGeneralCleanup ? items : visibleItems
+        if selectionState.selectAllSafe(candidates, scopes: allScopes ? nil : [cleanupScope]) {
             selectionDidChange()
             publishMenuSnapshot(force: true)
         }
